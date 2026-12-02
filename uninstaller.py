@@ -16,7 +16,7 @@ from botocore.exceptions import ClientError
 project_name = "rag-multimodal"
 region = "us-west-2"
 AGENTCORE_GATEWAY_REGION = "us-west-2"
-AGENTCORE_WEBSEARCH_GATEWAY_NAME = "gateway-websearch"
+AGENTCORE_WEBSEARCH_GATEWAY_NAME = "managed-agent"
 cloudfront_comment = "CloudFront-for-rag-project"
 oai_comment = "OAI for RAG Project"
 
@@ -516,8 +516,8 @@ def _list_all_agentcore_gateway_targets(gateway_id: str):
 
 
 def delete_agentcore_websearch_gateway(skip_confirmation: bool = False) -> bool:
-    """Delete AgentCore gateway-websearch and its web-search targets."""
-    logger.info("[4.5/7] Deleting AgentCore Web Search gateway")
+    """Delete AgentCore managed-agent gateway (websearch target) and its targets."""
+    logger.info("[4.5/7] Deleting AgentCore managed-agent gateway")
 
     gateway_id = None
     try:
@@ -541,14 +541,14 @@ def delete_agentcore_websearch_gateway(skip_confirmation: bool = False) -> bool:
                 f"AgentCore gateway '{AGENTCORE_WEBSEARCH_GATEWAY_NAME}' "
                 f"({gateway_id}) in {AGENTCORE_GATEWAY_REGION} will be deleted."
             )
-            print("This includes all gateway targets (web-search connector).")
+            print("This includes ALL targets on the shared gateway (websearch + use-vault if present).")
             print("=" * 60)
             response = input(
-                "\nDelete AgentCore Web Search gateway? (yes/no) [no]: "
+                "\nDelete AgentCore managed-agent gateway (shared websearch)? (yes/no) [no]: "
             ).strip().lower()
             if response != "yes":
                 logger.info(
-                    "  Skipping AgentCore Web Search gateway deletion (default: no)."
+                    "  Skipping managed-agent gateway deletion (default: no)."
                 )
                 return False
 
@@ -789,7 +789,7 @@ def main():
         "--delete-agentcore-gateway",
         action="store_true",
         help=(
-            "Delete AgentCore gateway-websearch without a separate confirmation prompt "
+            "Delete AgentCore managed-agent gateway without a separate confirmation prompt "
             "(default: ask, default answer no)"
         ),
     )
