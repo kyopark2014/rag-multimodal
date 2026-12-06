@@ -93,13 +93,14 @@ def _llm_gateway_from_config() -> tuple[str, str]:
     return url, key
 
 
-def _save_llm_gateway(url: str, key: str) -> None:
-    utils.persist_config_updates(
-        {
-            "llm_gateway_url": url.rstrip("/"),
-            "llm_gateway_key": key,
-        }
-    )
+def _save_llm_gateway(url: str, key: str | None = None) -> None:
+    """Persist gateway URL; update key only when a non-empty value is provided."""
+    updates: dict[str, str] = {
+        "llm_gateway_url": url.rstrip("/"),
+    }
+    if key:
+        updates["llm_gateway_key"] = key
+    utils.persist_config_updates(updates)
 
 
 def _probe_llm_gateway(url: str, key: str, *, timeout: float = 15.0) -> dict:
@@ -214,10 +215,10 @@ def get_config(request: Request):
 
 @router.get("/llm-gateway")
 def get_llm_gateway():
+    """Any logged-in user. Never returns the secret key to the browser."""
     url, key = _llm_gateway_from_config()
     return {
         "url": url,
-        "key": key,
         "configured": bool(url and key),
         "key_configured": bool(key),
     }
@@ -225,25 +226,34 @@ def get_llm_gateway():
 
 @router.post("/llm-gateway/verify")
 def verify_llm_gateway(body: LlmGatewaySettings | None = None):
+    """Probe gateway /v1/models; save URL (and key if provided) on success.
+
+    Empty ``key`` in the body keeps the existing stored key.
+    The key is never included in the response.
+    """
     stored_url, stored_key = _llm_gateway_from_config()
     if body is not None:
         url = (body.url or "").strip().rstrip("/") or stored_url
-        key = (body.key or "").strip() or stored_key
+        submitted_key = (body.key or "").strip()
+        key = submitted_key or stored_key
+        key_provided = bool(submitted_key)
     else:
         url, key = stored_url, stored_key
+        key_provided = False
 
     if not url or not key:
         return {
             "ok": False,
-            "message": "url과 key가 모두 필요합니다.",
+            "message": "url과 key가 모두 필요합니다. (Key는 비워두면 기존 값을 사용합니다)",
             "models": [],
             "ui_models": [],
         }
 
     result = _probe_llm_gateway(url, key)
     if result.get("ok"):
-        _save_llm_gateway(url, key)
+        _save_llm_gateway(url, key if key_provided else None)
     return result
+
 
 
 @router.patch("/defaults")

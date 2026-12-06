@@ -12,6 +12,7 @@ langchain_aws
 langchain[mcp]>=1.4.0
 langchain_community
 langchain-openai
+langchain-anthropic
 openai>=2.41.0
 langgraph
 langchain-text-splitters
