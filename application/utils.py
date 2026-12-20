@@ -31,8 +31,6 @@ def sanitize_user_path_segment(user_id: str | None) -> str | None:
     if not user_id:
         return None
     raw = str(user_id).strip()
-    if "@" in raw:
-        raw = raw.split("@", 1)[0].strip()
     if raw.startswith("v1.") and raw.count(".") >= 2:
         logger.warning("Refusing signed session token as artifacts path segment")
         return None
@@ -43,7 +41,7 @@ def sanitize_user_path_segment(user_id: str | None) -> str | None:
         raw
         .replace("/", "_")
         .replace("\\", "_")
-        .replace("..", "_")
+        .replace("..", "_").lower()
     )
     return segment or None
 
