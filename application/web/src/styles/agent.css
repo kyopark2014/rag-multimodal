@@ -758,35 +758,6 @@ select {
   flex: 1;
 }
 
-.sidebar-llm-gateway-open {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.sidebar-llm-gateway-open:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.sidebar-llm-gateway-open span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 
 .settings-toggle input {
   accent-color: var(--accent);
@@ -2343,42 +2314,6 @@ button.config-popover-choice.is-selected {
 }
 
 
-
-.llm-gateway-modal {
-  width: min(480px, 92vw);
-}
-
-.llm-gateway-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.llm-gateway-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.llm-gateway-field input {
-  margin-bottom: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-}
-
-.llm-gateway-muted {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.llm-gateway-success {
-  margin: 0 0 12px;
-  color: #4ade80;
-  font-size: 13px;
-}
 
 /* ---- Tool timeline (one row per tool call) ---- */
 .tool-timeline {

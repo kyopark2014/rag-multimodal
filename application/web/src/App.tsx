@@ -50,7 +50,6 @@ const LOAD_MESSAGES_ERROR_MESSAGE =
 
 export default function App() {
   const [userId, setUserId] = useState<string | null>(null);
-  const [llmGatewayReady, setLlmGatewayReady] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -96,7 +95,6 @@ export default function App() {
       config?.default_mcp_servers,
       config?.default_guardrail_enabled,
       config?.default_memory_enabled,
-      config?.default_llm_gateway_enabled,
     ],
   );
   const activeTask = selectedTask ?? draftTask;
@@ -146,7 +144,6 @@ export default function App() {
         setConfig(boot.config);
         if (boot.userId) {
           setUserId(boot.userId);
-          setLlmGatewayReady(boot.llmGatewayReady);
         }
       } catch (err) {
         uiError("boot failed", err);
@@ -192,7 +189,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [userId, config, refreshTasks, loadMessages, llmGatewayReady]);
+  }, [userId, config, refreshTasks, loadMessages]);
 
   useEffect(() => {
     if (!activeTaskId) {
@@ -290,7 +287,6 @@ export default function App() {
       try {
         const session = await appDataService.setSession(credential);
         setUserId(session.user_id.trim());
-        setLlmGatewayReady(Boolean(session.llm_gateway_ready));
         await refreshConfig();
       } catch (err) {
         setBootError(err instanceof Error ? err.message : String(err));
@@ -306,7 +302,6 @@ export default function App() {
         const session =
           await appDataService.setSessionWithAccessToken(accessToken);
         setUserId(session.user_id.trim());
-        setLlmGatewayReady(Boolean(session.llm_gateway_ready));
         await refreshConfig();
       } catch (err) {
         setBootError(err instanceof Error ? err.message : String(err));
@@ -321,7 +316,6 @@ export default function App() {
       try {
         const session = await appDataService.setLocalSession(id.trim());
         setUserId(session.user_id.trim());
-        setLlmGatewayReady(Boolean(session.llm_gateway_ready));
         await refreshConfig();
       } catch (err) {
         setBootError(err instanceof Error ? err.message : String(err));
@@ -345,7 +339,6 @@ export default function App() {
     tasksBootstrappedForUserRef.current = null;
     creatingTaskRef.current = null;
     setUserId(null);
-    setLlmGatewayReady(false);
     setTasks([]);
     setActiveTaskId(null);
     setMessages([]);
@@ -389,7 +382,6 @@ export default function App() {
         | "model_name"
         | "guardrail_enabled"
         | "memory_enabled"
-        | "llm_gateway_enabled"
       >
     > = {};
     if (patch.model_name !== undefined) {
@@ -401,14 +393,11 @@ export default function App() {
     if (patch.memory_enabled !== undefined) {
       globalFields.memory_enabled = patch.memory_enabled;
     }
-    if (patch.llm_gateway_enabled !== undefined) {
-      globalFields.llm_gateway_enabled = patch.llm_gateway_enabled;
-    }
     const applyGlobal = Object.keys(globalFields).length > 0;
 
     // Optimistic update: checkbox is controlled by task state, so without this
     // the UI snaps back to the old value until the PATCH round-trip finishes
-    // (looks like LLM Gateway "didn't stick" when reopening Settings / switching tasks).
+    // (looks like the setting "didn't stick" when reopening Settings / switching tasks).
     setTasks((prev) =>
       sortTasks(
         prev.map((t) => {
@@ -450,12 +439,6 @@ export default function App() {
                 ...(globalFields.memory_enabled !== undefined
                   ? { default_memory_enabled: globalFields.memory_enabled }
                   : {}),
-                ...(globalFields.llm_gateway_enabled !== undefined
-                  ? {
-                      default_llm_gateway_enabled:
-                        globalFields.llm_gateway_enabled,
-                    }
-                  : {}),
               }
             : prev,
         );
@@ -472,9 +455,6 @@ export default function App() {
           ? err.message
           : TASK_ERROR_MESSAGE;
       setBootError(message);
-      if (patch.llm_gateway_enabled === true) {
-        throw err instanceof Error ? err : new Error(message);
-      }
     }
   }
 
@@ -688,7 +668,6 @@ export default function App() {
               default_mcp_servers: task.mcp_servers,
               default_guardrail_enabled: task.guardrail_enabled,
               default_memory_enabled: task.memory_enabled,
-              default_llm_gateway_enabled: task.llm_gateway_enabled,
             }
           : prev,
       );
@@ -779,7 +758,6 @@ export default function App() {
         onPatchTask={handlePatchTask}
         onDeleteTask={handleDeleteTask}
         onLogout={handleLogout}
-        onRefreshConfig={refreshConfig}
         sidebarResizing={sidebarResizing}
         onSidebarResizeStart={onSidebarResizeStart}
         onSidebarResizeReset={onSidebarResizeReset}

@@ -369,9 +369,6 @@ def _row_to_task(row: sqlite3.Row) -> dict[str, Any]:
         "skills": json.loads(row["skills_json"] or "[]"),
         "mcp_servers": json.loads(row["mcp_servers_json"] or "[]"),
         "guardrail_enabled": bool(row["guardrail_enabled"]),
-        "llm_gateway_enabled": (
-            bool(row["llm_gateway_enabled"]) if "llm_gateway_enabled" in keys else False
-        ),
         "memory_enabled": bool(row["memory_enabled"]) if "memory_enabled" in keys else False,
         "pinned": bool(row["pinned"]) if "pinned" in keys else False,
         "created_at": row["created_at"],
@@ -439,7 +436,6 @@ def create_task(
     skills: list[str] | None = None,
     mcp_servers: list[str] | None = None,
     guardrail_enabled: bool = False,
-    llm_gateway_enabled: bool = False,
     memory_enabled: bool = False,
     title: str = "New task",
 ) -> dict[str, Any]:
@@ -452,9 +448,9 @@ def create_task(
             """
             INSERT INTO tasks (
               id, user_id, title, runtime_session_id, model_name,
-              skills_json, mcp_servers_json, guardrail_enabled, llm_gateway_enabled,
+              skills_json, mcp_servers_json, guardrail_enabled,
               memory_enabled, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 task_id,
@@ -465,7 +461,6 @@ def create_task(
                 json.dumps(skills or [], ensure_ascii=False),
                 json.dumps(mcp_servers or [], ensure_ascii=False),
                 1 if guardrail_enabled else 0,
-                1 if llm_gateway_enabled else 0,
                 1 if memory_enabled else 0,
                 now,
                 now,
@@ -483,7 +478,6 @@ def update_all_tasks(
     model_name: str | None = None,
     guardrail_enabled: bool | None = None,
     memory_enabled: bool | None = None,
-    llm_gateway_enabled: bool | None = None,
 ) -> int:
     """Apply shared settings to every task for ``user_id``. Returns rows updated.
 
@@ -501,9 +495,6 @@ def update_all_tasks(
     if memory_enabled is not None:
         sets.append("memory_enabled = ?")
         values.append(1 if memory_enabled else 0)
-    if llm_gateway_enabled is not None:
-        sets.append("llm_gateway_enabled = ?")
-        values.append(1 if llm_gateway_enabled else 0)
     if not sets:
         return 0
     # Do not bump updated_at — settings sync is not conversation activity.
@@ -564,7 +555,6 @@ def update_task(task_id: str, user_id: str, **fields: Any) -> dict[str, Any] | N
         "title": "title",
         "model_name": "model_name",
         "guardrail_enabled": "guardrail_enabled",
-        "llm_gateway_enabled": "llm_gateway_enabled",
         "memory_enabled": "memory_enabled",
         "pinned": "pinned",
     }
@@ -576,7 +566,6 @@ def update_task(task_id: str, user_id: str, **fields: Any) -> dict[str, Any] | N
             value = fields[key]
             if key in (
                 "guardrail_enabled",
-                "llm_gateway_enabled",
                 "memory_enabled",
                 "pinned",
             ):

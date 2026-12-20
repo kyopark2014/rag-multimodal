@@ -101,12 +101,11 @@ def get_user_settings_path(user_id: str | None) -> str:
 _USER_TASK_FLAG_KEYS = (
     "guardrail_enabled",
     "memory_enabled",
-    "llm_gateway_enabled",
 )
 
 
 def load_user_settings(user_id: str | None) -> dict[str, object]:
-    """Load per-user shared task settings (model / Guardrail / Memory / LLM Gateway).
+    """Load per-user shared task settings (model / Guardrail / Memory).
 
     Keys are omitted until the user has saved them so callers can fall back to
     their own defaults.
@@ -158,12 +157,11 @@ def save_user_settings(user_id: str | None, **updates: object) -> dict[str, obje
 
 
 def get_user_task_feature_flags(user_id: str | None) -> dict[str, bool]:
-    """Per-user Guardrail / Memory / LLM Gateway defaults (all-tasks scope)."""
+    """Per-user Guardrail / Memory defaults (all-tasks scope)."""
     settings = load_user_settings(user_id)
     return {
         "guardrail_enabled": bool(settings.get("guardrail_enabled", False)),
         "memory_enabled": bool(settings.get("memory_enabled", False)),
-        "llm_gateway_enabled": bool(settings.get("llm_gateway_enabled", False)),
     }
 
 
@@ -181,7 +179,6 @@ def save_user_task_feature_flags(
     *,
     guardrail_enabled: bool | None = None,
     memory_enabled: bool | None = None,
-    llm_gateway_enabled: bool | None = None,
     model_name: str | None = None,
 ) -> dict[str, object]:
     """Persist shared task settings so new tasks inherit them."""
@@ -190,8 +187,6 @@ def save_user_task_feature_flags(
         updates["guardrail_enabled"] = guardrail_enabled
     if memory_enabled is not None:
         updates["memory_enabled"] = memory_enabled
-    if llm_gateway_enabled is not None:
-        updates["llm_gateway_enabled"] = llm_gateway_enabled
     if model_name is not None and str(model_name).strip():
         updates["model_name"] = str(model_name).strip()
     if not updates:

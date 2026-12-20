@@ -32,7 +32,7 @@ export function buildNewTaskDefaults(
   config: AppConfig,
   _activeTask: Task | null = null,
 ): CreateTaskDefaults {
-  // Model / Guardrail / Memory / LLM Gateway / Skill / MCP all come from
+  // Model / Guardrail / Memory / Skill / MCP all come from
   // per-user settings.json via /api/config — not from the active task.
   return {
     model_name: config.default_model,
@@ -40,7 +40,6 @@ export function buildNewTaskDefaults(
     mcp_servers: config.default_mcp_servers ?? [],
     guardrail_enabled: config.default_guardrail_enabled ?? false,
     memory_enabled: config.default_memory_enabled ?? false,
-    llm_gateway_enabled: config.default_llm_gateway_enabled ?? false,
   };
 }
 
@@ -61,7 +60,6 @@ export function buildDraftTask(config: AppConfig): Task {
     mcp_servers: config.default_mcp_servers ?? [],
     guardrail_enabled: config.default_guardrail_enabled ?? false,
     memory_enabled: config.default_memory_enabled ?? true,
-    llm_gateway_enabled: config.default_llm_gateway_enabled ?? false,
     pinned: false,
     created_at: "",
     updated_at: "",
@@ -86,9 +84,6 @@ export function applyPatchToConfigDefaults(
       : {}),
     ...(patch.memory_enabled !== undefined
       ? { default_memory_enabled: patch.memory_enabled }
-      : {}),
-    ...(patch.llm_gateway_enabled !== undefined
-      ? { default_llm_gateway_enabled: patch.llm_gateway_enabled }
       : {}),
   };
 }

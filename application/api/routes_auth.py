@@ -37,7 +37,6 @@ class SessionResponse(BaseModel):
     user_id: str
     name: str | None = None
     picture: str | None = None
-    llm_gateway_ready: bool = False
     knowledge_graph_enabled: bool = False
     graph_pattern: str = "pattern1"
 
@@ -65,13 +64,6 @@ def is_loopback_request(request: Request) -> bool:
 def local_auth_bypass_enabled(request: Request) -> bool:
     """Always allow local User ID login for rag-multimodal."""
     return True
-
-
-def _llm_gateway_ready() -> bool:
-    cfg = utils.load_config()
-    url = (cfg.get("llm_gateway_url") or "").strip()
-    key = (cfg.get("llm_gateway_key") or "").strip()
-    return bool(url and key)
 
 
 def _set_user_cookie(response: Response, user_id: str) -> None:
@@ -121,15 +113,11 @@ def _session_response(
     *,
     name: str | None = None,
     picture: str | None = None,
-    llm_gateway_ready: bool | None = None,
 ) -> SessionResponse:
     return SessionResponse(
         user_id=user_id,
         name=name,
         picture=picture,
-        llm_gateway_ready=(
-            _llm_gateway_ready() if llm_gateway_ready is None else llm_gateway_ready
-        ),
         knowledge_graph_enabled=False,
         graph_pattern="pattern1",
     )
@@ -141,17 +129,12 @@ def set_session(body: SessionRequest, request: Request, response: Response) -> S
     if not local_user_id:
         raise HTTPException(status_code=400, detail="user_id is required")
 
-    gateway_ready = _llm_gateway_ready()
     _set_user_cookie(response, local_user_id)
     utils.ensure_user_artifacts_dir(local_user_id)
     utils.ensure_user_skills_dir(local_user_id)
     utils.ensure_user_skills_list(local_user_id)
-    logger.info(
-        "Local session login: %s (llm_gateway_ready=%s)",
-        local_user_id,
-        gateway_ready,
-    )
-    return _session_response(local_user_id, llm_gateway_ready=gateway_ready)
+    logger.info("Local session login: %s", local_user_id)
+    return _session_response(local_user_id)
 
 
 @router.get("", response_model=SessionResponse | None)

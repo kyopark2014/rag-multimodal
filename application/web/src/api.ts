@@ -21,19 +21,6 @@ export interface FileUploadResult {
   content_type?: string;
 }
 
-export interface LlmGatewayConfig {
-  url: string;
-  configured: boolean;
-  key_configured?: boolean;
-}
-
-export interface LlmGatewayVerifyResult {
-  ok: boolean;
-  message: string;
-  models: string[];
-  ui_models?: string[];
-}
-
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = init?.method ?? "GET";
   uiLog(`api:${method} ${path}`);
@@ -91,7 +78,6 @@ export interface SessionInfo {
   user_id: string;
   name?: string | null;
   picture?: string | null;
-  llm_gateway_ready?: boolean;
   knowledge_graph_enabled?: boolean;
   graph_pattern?: GraphPattern | string;
 }
@@ -129,13 +115,6 @@ export const api = {
     }),
   getConfig: () => request<AppConfig>("/api/config"),
   getAdminDashboard: () => request<DashboardStats>("/api/admin/dashboard"),
-  getLlmGateway: () =>
-    request<LlmGatewayConfig>("/api/config/llm-gateway"),
-  verifyLlmGateway: (body: { url: string; key?: string }) =>
-    request<LlmGatewayVerifyResult>("/api/config/llm-gateway/verify", {
-      method: "POST",
-      body: JSON.stringify({ url: body.url, key: body.key ?? "" }),
-    }),
   listTasks: () => request<{ tasks: Task[] }>("/api/tasks"),
   createTask: (body: Partial<Task>) =>
     request<Task>("/api/tasks", {

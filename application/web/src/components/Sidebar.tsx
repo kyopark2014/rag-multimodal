@@ -4,14 +4,12 @@ import { useTheme } from "../hooks/useTheme";
 import type { Theme } from "../theme";
 import type { AppConfig, Task } from "../types";
 import { ConfigDrawer } from "./ConfigDrawer";
-import { LlmGatewayModal } from "./LlmGatewayModal";
 import { TaskListItem } from "./TaskListItem";
 import {
   AppearanceIcon,
   ChevronIcon,
   DashboardIcon,
   GuardrailIcon,
-  LlmGatewayIcon,
   LogoutIcon,
   McpIcon,
   MemoryIcon,
@@ -50,7 +48,6 @@ interface Props {
   onDeleteTask: (taskId: string) => void;
   onLogout: () => void;
   onOpenDashboard?: () => void;
-  onRefreshConfig?: () => Promise<AppConfig | void> | AppConfig | void;
   sidebarResizing?: boolean;
   onSidebarResizeStart?: (e: ReactPointerEvent<HTMLDivElement>) => void;
   onSidebarResizeReset?: () => void;
@@ -72,7 +69,6 @@ export function Sidebar({
   onDeleteTask,
   onLogout,
   onOpenDashboard,
-  onRefreshConfig,
   sidebarResizing = false,
   onSidebarResizeStart,
   onSidebarResizeReset,
@@ -82,7 +78,6 @@ export function Sidebar({
   const modelBtnRef = useRef<HTMLButtonElement>(null);
   const appearanceBtnRef = useRef<HTMLButtonElement>(null);
   const settingsSectionRef = useRef<HTMLDivElement>(null);
-  const [llmGatewayOpen, setLlmGatewayOpen] = useState(false);
   const [settingsExpanded, setSettingsExpanded] = useState(false);
   const { theme, setTheme } = useTheme();
   const skills = activeTask?.skills ?? config?.default_skills ?? [];
@@ -91,33 +86,12 @@ export function Sidebar({
   const brandTitle = formatBrandTitle(config?.projectName ?? "agent", userId);
   const pinnedTasks = tasks.filter((task) => task.pinned);
   const regularTasks = tasks.filter((task) => !task.pinned);
-  const llmGatewayEnabled = activeTask?.llm_gateway_enabled ?? false;
-  const gatewayModels = config?.gateway_models ?? [];
-  const modelOptions =
-    llmGatewayEnabled && gatewayModels.length > 0 ? gatewayModels : (config?.models ?? []);
+  const modelOptions = config?.models ?? [];
 
   function collapseSettings() {
     setSettingsExpanded(false);
-    setLlmGatewayOpen(false);
     onCloseDrawer();
   }
-
-  useEffect(() => {
-    if (!activeTask || !llmGatewayEnabled || gatewayModels.length === 0) return;
-    if (gatewayModels.includes(modelName)) return;
-    const next =
-      config?.default_gateway_model && gatewayModels.includes(config.default_gateway_model)
-        ? config.default_gateway_model
-        : gatewayModels[0];
-    onPatchTask(activeTask.id, { model_name: next });
-  }, [
-    activeTask,
-    llmGatewayEnabled,
-    gatewayModels,
-    modelName,
-    config?.default_gateway_model,
-    onPatchTask,
-  ]);
 
   useEffect(() => {
     if (!settingsExpanded) return;
@@ -127,7 +101,7 @@ export function Sidebar({
       if (!(target instanceof Element)) return;
       if (settingsSectionRef.current?.contains(target)) return;
       if (target.closest(".config-popover")) return;
-      if (target.closest(".modal-overlay, .llm-gateway-modal, .knowledge-graph-modal")) return;
+      if (target.closest(".modal-overlay, .knowledge-graph-modal")) return;
       collapseSettings();
     }
 
@@ -247,8 +221,7 @@ export function Sidebar({
           disabled={!activeTask}
           onClick={() => {
             setSettingsExpanded(false);
-            setLlmGatewayOpen(false);
-            if (drawer === "model") {
+                    if (drawer === "model") {
               onCloseDrawer();
             } else {
               onOpenDrawer("model");
@@ -350,66 +323,6 @@ export function Sidebar({
                   }}
                 />
               </label>
-              <div className="sidebar-menu-btn settings-toggle">
-                <button
-                  type="button"
-                  className="sidebar-llm-gateway-open"
-                  disabled={!activeTask}
-                  title="LLM Gateway URL/Key 설정"
-                  onClick={() => setLlmGatewayOpen(true)}
-                >
-                  <LlmGatewayIcon className="sidebar-icon" />
-                  <span>LLM Gateway</span>
-                </button>
-                <input
-                  type="checkbox"
-                  checked={llmGatewayEnabled}
-                  disabled={
-                    !activeTask ||
-                    (!llmGatewayEnabled &&
-                      !Boolean(config?.llm_gateway_configured))
-                  }
-                  title={
-                    llmGatewayEnabled
-                      ? "모든 태스크에서 LLM Gateway 끄기"
-                      : Boolean(config?.llm_gateway_configured)
-                        ? "모든 태스크에서 LLM Gateway 켜기"
-                        : "먼저 LLM Gateway 이름으로 설정을 여세요"
-                  }
-                  onChange={(e) => {
-                    if (!activeTask) return;
-                    const next = e.target.checked;
-                    if (next && !Boolean(config?.llm_gateway_configured)) {
-                      e.preventDefault();
-                      setLlmGatewayOpen(true);
-                      return;
-                    }
-                    void (async () => {
-                      try {
-                        const patch: Partial<Task> = {
-                          llm_gateway_enabled: next,
-                        };
-                        if (next) {
-                          const gatewayList = config?.gateway_models ?? [];
-                          if (
-                            gatewayList.length > 0 &&
-                            !gatewayList.includes(modelName)
-                          ) {
-                            const defaultGw = config?.default_gateway_model;
-                            patch.model_name =
-                              defaultGw && gatewayList.includes(defaultGw)
-                                ? defaultGw
-                                : gatewayList[0];
-                          }
-                        }
-                        await onPatchTask(activeTask.id, patch);
-                      } finally {
-                        handleSettingApplied();
-                      }
-                    })();
-                  }}
-                />
-              </div>
               <button
                 ref={appearanceBtnRef}
                 type="button"
@@ -460,7 +373,7 @@ export function Sidebar({
       )}
       {drawer === "model" && config && activeTask && (
         <ConfigDrawer
-          title={llmGatewayEnabled ? "Model (LLM Gateway)" : "Model"}
+          title="Model"
           options={modelOptions}
           selected={modelName ? [modelName] : []}
           mode="single"
@@ -485,33 +398,6 @@ export function Sidebar({
         />
       )}
 
-
-      {llmGatewayOpen && activeTask && (
-        <LlmGatewayModal
-          enabled={llmGatewayEnabled}
-          gatewayConfigured={Boolean(config?.llm_gateway_configured)}
-          onSaved={async (uiModels) => {
-            await onRefreshConfig?.();
-            // URL/Key만 저장. On/Off는 사이드바 체크박스로 제어.
-            if (uiModels && uiModels.length > 0 && llmGatewayEnabled) {
-              if (!uiModels.includes(modelName)) {
-                const defaultGw = config?.default_gateway_model;
-                await onPatchTask(activeTask.id, {
-                  model_name:
-                    defaultGw && uiModels.includes(defaultGw)
-                      ? defaultGw
-                      : uiModels[0],
-                });
-              }
-            }
-          }}
-          onClose={() => {
-            setLlmGatewayOpen(false);
-            setSettingsExpanded(false);
-            onCloseDrawer();
-          }}
-        />
-      )}
     </>
   );
 }
