@@ -58,13 +58,19 @@ DEFAULT_MODEL = "Claude 5.0 Sonnet"
 
 
 def load_capability_list_from_path(path: str) -> list[str]:
+    """Read a mcp.list / skills.list file, sorted alphabetically (case-insensitive).
+
+    Sorted here, not in the file: per-user skills.list is append-only (new
+    builtin / discovered skills are added at the end), so the file order drifts.
+    """
     try:
         with open(path, "r", encoding="utf-8") as f:
-            return [
+            names = [
                 line.strip()
                 for line in f
                 if line.strip() and not line.strip().startswith("#")
             ]
+        return sorted(names, key=lambda n: (n.casefold(), n))
     except FileNotFoundError:
         logger.warning("Capability list not found: %s", path)
         return []
