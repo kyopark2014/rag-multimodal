@@ -36,6 +36,10 @@ const TOOL_PROGRESS: Record<string, string> = {
   tavily_search: "웹 검색 중",
   web_search: "웹 검색 중",
   web_fetch: "웹 페이지 읽는 중",
+  get_markdown: "웹 페이지 읽는 중",
+  get_markdown_summary: "웹 페이지 읽는 중",
+  get_raw_text: "웹 페이지 읽는 중",
+  get_rendered_html: "웹 페이지 읽는 중",
 };
 
 /** "…하는 중" progress label → completed label ("파일 읽는 중" → "파일 읽기 완료"). */

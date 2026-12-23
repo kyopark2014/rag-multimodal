@@ -1,7 +1,6 @@
 {
   "MCP": [
-    "opensearch",
-    "web_fetch"
+    "opensearch"
   ],
   "SKILL": [
     "pdf2img",
