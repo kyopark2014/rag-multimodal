@@ -168,9 +168,9 @@ def register_plugin_skills(plugin_name: str):
 def get_skill_info(skill_list: list) -> list:
     skill_manager = skill_managers.get('base')
     if skill_manager is None:
+        # The constructor already scans SKILLS_DIR; a second scan is a no-op rewrite.
         skill_manager = SkillManager(SKILLS_DIR)
         skill_managers['base'] = skill_manager
-        skill_manager.discover_plugin_skills(SKILLS_DIR)
 
     registry = skill_manager.registry
     
