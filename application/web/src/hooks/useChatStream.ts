@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { ToolEvent } from "../types";
+import type { ContextBreakdown, ToolEvent } from "../types";
 import { uiError, uiLog, uiWarn } from "../debug";
 import { chatService } from "../services/chatService";
 
@@ -71,6 +71,7 @@ export interface ChatFinalMessage {
 interface TaskStreamState {
   text: string;
   events: ToolEvent[];
+  context?: ContextBreakdown;
 }
 
 const EMPTY_STREAM: TaskStreamState = { text: "", events: [] };
@@ -189,6 +190,11 @@ export function useChatStream() {
               ...s,
               events: localEvents,
             }));
+          } else if (event.type === "context") {
+            const ctx = event.data as unknown as ContextBreakdown | undefined;
+            if (ctx && typeof ctx === "object") {
+              patchStream(taskId, (s) => ({ ...s, context: ctx }));
+            }
           } else if (event.type === "error") {
             const msg = event.data ?? "Unknown error";
             uiError("chat:send stream error", msg);
@@ -281,16 +287,27 @@ export function useChatStream() {
   const getStreamForTask = useCallback(
     (taskId: string | null) => {
       if (!taskId) {
-        return { streaming: false, streamText: "", streamEvents: [] as ToolEvent[] };
+        return {
+          streaming: false,
+          streamText: "",
+          streamEvents: [] as ToolEvent[],
+          context: undefined as ContextBreakdown | undefined,
+        };
       }
       const stream = streamsByTaskId[taskId];
       if (!stream) {
-        return { streaming: false, streamText: "", streamEvents: [] as ToolEvent[] };
+        return {
+          streaming: false,
+          streamText: "",
+          streamEvents: [] as ToolEvent[],
+          context: undefined as ContextBreakdown | undefined,
+        };
       }
       return {
         streaming: true,
         streamText: stream.text,
         streamEvents: stream.events,
+        context: stream.context,
       };
     },
     [streamsByTaskId],

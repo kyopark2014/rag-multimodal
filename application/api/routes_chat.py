@@ -208,6 +208,9 @@ def _map_sink_event(event: dict[str, Any]) -> dict[str, Any] | None:
     event_type = event.get("type")
     data = event.get("data", "")
 
+    if event_type == "context":
+        return {"type": "context", "data": data}
+
     if event_type == "markdown":
         return {"type": "token", "data": data}
 
@@ -267,6 +270,11 @@ def _consume_queue_item(
         committed = _flush_text_segment(tool_events, mapped["data"])
         events = [committed] if committed else []
         return "", events
+
+    if mapped["type"] == "context":
+        tool_events[:] = [e for e in tool_events if e.get("type") != "context"]
+        tool_events.append(mapped)
+        return streamed_text, [mapped]
 
     if mapped["type"] in ("tool", "tool_result", "info"):
         events = []

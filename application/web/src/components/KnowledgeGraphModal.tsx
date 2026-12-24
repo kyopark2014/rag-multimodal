@@ -119,7 +119,7 @@ export function KnowledgeGraphModal({ userId, title, onClose }: Props) {
         {showFrame ? (
           <iframe
             className="knowledge-graph-frame"
-            title={`${userId} knowledge graph`}
+            title={`${userId} conversation map`}
             src={frameSrc!}
             sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
           />
@@ -128,7 +128,7 @@ export function KnowledgeGraphModal({ userId, title, onClose }: Props) {
             {busy ? (
               <>
                 <p className="knowledge-graph-placeholder-title">
-                  지식 그래프 생성 중
+                  Conversation Map 생성 중
                 </p>
                 <p className="knowledge-graph-placeholder-body">
                   로그인 후 백그라운드에서 추출하고 있습니다. 잠시만 기다려
@@ -152,7 +152,7 @@ export function KnowledgeGraphModal({ userId, title, onClose }: Props) {
             ) : (
               <>
                 <p className="knowledge-graph-placeholder-title">
-                  Knowledge Graph 없음
+                  Conversation Map 없음
                 </p>
                 <p className="knowledge-graph-placeholder-body">
                   아직 게시된 그래프가 없습니다. 자동 생성이 끝나면 여기에

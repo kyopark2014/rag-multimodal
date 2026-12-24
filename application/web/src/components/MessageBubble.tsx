@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Message, ToolEvent } from "../types";
+import type { ContextBreakdown, Message, ToolEvent } from "../types";
 import { ToolTimeline } from "./ToolTimeline";
+import { ContextBar } from "./AgentActivityStrip";
 
 interface Props {
   role: "user" | "assistant";
@@ -266,7 +267,42 @@ function renderTimelineEvents(
   return out;
 }
 
-export function MessageBubble({ role, content, images = [], toolEvents = [], live = false }: Props) {
+/** Persisted per-run token breakdown (latest "context" event), if any. */
+function extractContext(events: ToolEvent[]): {
+  rest: ToolEvent[];
+  context?: ContextBreakdown;
+} {
+  const ctxEvent = [...events].reverse().find((e) => e.type === "context");
+  if (!ctxEvent) return { rest: events };
+  const raw = ctxEvent.data as unknown;
+  const context =
+    raw && typeof raw === "object" ? (raw as ContextBreakdown) : undefined;
+  return { rest: events.filter((e) => e.type !== "context"), context };
+}
+
+export function MessageBubble(props: Props) {
+  const { rest, context } = extractContext(props.toolEvents ?? []);
+  const bubble = <MessageBubbleBody {...props} toolEvents={rest} />;
+  if (!context || props.role !== "assistant" || props.live) return bubble;
+  return (
+    <>
+      {bubble}
+      <div className="message-context-row">
+        <details className="message-context">
+          <summary>
+            컨텍스트 구성 = {context.total.toLocaleString()} tokens
+            {context.context_window
+              ? ` (${((context.total / context.context_window) * 100).toFixed(1)}%)`
+              : ""}
+          </summary>
+          <ContextBar context={context} />
+        </details>
+      </div>
+    </>
+  );
+}
+
+function MessageBubbleBody({ role, content, images = [], toolEvents = [], live = false }: Props) {
   const visibleEvents = filterSupersededTextEvents(toolEvents, content);
   const hasTimelineText = visibleEvents.some((event) => event.type === "text");
   const normalizedContent = normalizeText(content);

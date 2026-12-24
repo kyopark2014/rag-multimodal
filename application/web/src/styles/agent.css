@@ -2802,3 +2802,66 @@ button.config-popover-choice.is-selected {
     display: flex;
   }
 }
+
+.agent-context {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-primary);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.agent-context-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-primary, inherit);
+}
+.agent-context-sub { color: var(--text-muted); }
+.agent-context-bar {
+  display: flex;
+  height: 8px;
+  margin: 6px 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--border);
+}
+.agent-context-seg { display: inline-block; min-width: 2px; }
+.agent-context-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.agent-context-legend .agent-context-seg {
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 2px;
+}
+.agent-context-top { margin-top: 4px; overflow-wrap: anywhere; }
+.seg-system { background: #8b8fa3; }
+.seg-tool_defs { background: #d98c3d; }
+.seg-human { background: #4f8cc9; }
+.seg-ai_text { background: #5aa469; }
+.seg-ai_tool_calls { background: #9a6fc0; }
+.seg-tool_results { background: #c9524f; }
+.seg-other { background: #b5b5b5; }
+
+.message-context {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.message-context > summary { cursor: pointer; user-select: none; }
+
+.message-context-row {
+  max-width: 820px;
+  width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+}

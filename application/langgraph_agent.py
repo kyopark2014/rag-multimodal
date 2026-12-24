@@ -889,8 +889,24 @@ TOOL_RESULT_MAX_TOKENS = 10_000
 # Conversation compaction (OpenAI Codex local-style):
 # trigger at 90% of model context window (hard 95%); keep recent user messages
 # (≤20k tokens) + always preserve last Human→end tail for Bedrock tool pairs.
-COMPACTION_TRIGGER_FRACTION = 0.90
-COMPACTION_HARD_FRACTION = 0.95
+# Summary trigger (fraction of the context window) depends on window size:
+# huge windows summarize early (long contexts cost more and degrade), small
+# windows can run closer to the limit. COMPACTION_TRIGGER_PCT overrides all.
+COMPACTION_TRIGGER_FRACTION_1M = 0.60   # window >= 800k
+COMPACTION_TRIGGER_FRACTION_MID = 0.70  # 250k <= window < 800k (GPT 272k, Nova 300k)
+COMPACTION_TRIGGER_FRACTION_SMALL = 0.75  # window < 250k (200k class)
+COMPACTION_HARD_MARGIN = 0.15  # hard cap = trigger + margin, at most 0.95
+
+# Stage 1 (no LLM): replace old tool results with a one-line marker once the
+# estimate passes CLEAR_TRIGGER_RATIO x the summary trigger.
+TOOL_CLEAR_TRIGGER_RATIO = 0.60
+TOOL_CLEAR_KEEP_RECENT = 5
+TOOL_CLEAR_MIN_TOKENS = 300  # smaller results are not worth clearing
+# Clear in batches so the cleared prefix only changes every N new tool results
+# (a sliding window would change the prompt-cache prefix on every turn).
+TOOL_CLEAR_BATCH = 5
+TOOL_CLEAR_PROTECTED_TOOLS = frozenset({"get_skill_instructions"})
+_TOOL_CLEARED_PREFIX = "[tool result cleared:"
 COMPACTION_RETAIN_USER_TOKENS = 20_000
 COMPACTION_SUMMARY_TARGET_CHARS = 8_000
 COMPACTION_DEFAULT_CONTEXT_WINDOW = 200_000
@@ -1311,16 +1327,133 @@ def summarize_conversation_segment(
         return None
 
 
+def _env_float(name: str) -> float | None:
+    raw = os.environ.get(name)
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def compaction_trigger_fraction(context_window: int) -> float:
+    """Summary-compaction trigger as a fraction of the window (size dependent)."""
+    pct = _env_float("COMPACTION_TRIGGER_PCT")
+    if pct is not None and 0 < pct <= 100:
+        return pct / 100.0
+    if context_window >= 800_000:
+        return COMPACTION_TRIGGER_FRACTION_1M
+    if context_window >= 250_000:
+        return COMPACTION_TRIGGER_FRACTION_MID
+    return COMPACTION_TRIGGER_FRACTION_SMALL
+
+
+def _tool_names_by_call_id(messages: list) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for m in messages:
+        if isinstance(m, AIMessage):
+            for tc in getattr(m, "tool_calls", None) or []:
+                if tc.get("id"):
+                    names[tc["id"]] = tc.get("name") or "?"
+    return names
+
+
+def _one_line_summary(text: str, limit: int = 80) -> str:
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line:
+            return line if len(line) <= limit else line[: limit - 1] + "…"
+    return ""
+
+
+def clear_old_tool_results(
+    messages: list,
+    *,
+    threshold_tokens: int,
+    keep_recent: int = TOOL_CLEAR_KEEP_RECENT,
+    min_tokens: int = TOOL_CLEAR_MIN_TOKENS,
+    batch: int = TOOL_CLEAR_BATCH,
+) -> tuple[list, int]:
+    """Replace old ToolMessage bodies with a one-line marker (model view only).
+
+    Returns ``(messages, cleared_count)``. The list keeps its length and order,
+    AIMessage tool_calls are untouched, and every ToolMessage keeps its
+    ``tool_call_id``, so Bedrock tool_use/tool_result pairs stay valid and
+    index-based bookkeeping (``conversation_summary_through``) is unaffected.
+
+    The decision uses the plain bytes/4 estimate of the *original* messages, not
+    the last API usage (which reflects earlier clearing and would flip-flop).
+    The ``keep_recent`` newest tool results are always kept. The cleared set
+    grows in steps of ``batch`` (stateless: derived from the tool-result count),
+    so between steps the model-visible prefix is identical and stays cacheable.
+    """
+    if not messages or threshold_tokens <= 0 or keep_recent < 0:
+        return messages, 0
+    if approx_tokens_for_messages(messages) <= threshold_tokens:
+        return messages, 0
+
+    tool_idx = [i for i, m in enumerate(messages) if isinstance(m, ToolMessage)]
+    candidates = tool_idx[: max(0, len(tool_idx) - keep_recent)]
+    if batch > 1:
+        candidates = candidates[: (len(candidates) // batch) * batch]
+    if not candidates:
+        return messages, 0
+
+    names = _tool_names_by_call_id(messages)
+    out = list(messages)
+    cleared = 0
+    for i in candidates:
+        msg = messages[i]
+        text = _tool_content_to_text(msg.content)
+        if text.lstrip().startswith(_TOOL_CLEARED_PREFIX):
+            continue
+        tokens = approx_tokens_from_text(text)
+        if tokens < min_tokens:
+            continue
+        tool_name = getattr(msg, "name", None) or names.get(msg.tool_call_id, "?")
+        if tool_name in TOOL_CLEAR_PROTECTED_TOOLS:
+            continue
+        marker = (
+            f"{_TOOL_CLEARED_PREFIX} {tool_name}, ~{tokens} tokens. "
+            f"{_one_line_summary(text)}]"
+        )
+        kwargs = {"content": marker, "tool_call_id": msg.tool_call_id}
+        if getattr(msg, "name", None):
+            kwargs["name"] = msg.name
+        out[i] = ToolMessage(**kwargs)
+        cleared += 1
+    if cleared:
+        logger.info(
+            "cleared %s old tool results (kept newest %s, threshold=%s tokens)",
+            cleared,
+            keep_recent,
+            threshold_tokens,
+        )
+    return out, cleared
+
+
+def _bash_stream_writer():
+    """LangGraph custom stream writer, or None outside a graph run."""
+    try:
+        from langgraph.config import get_bash_stream_writer
+
+        return get_bash_stream_writer()
+    except Exception:
+        return None
+
+
 def compact_messages_for_model(
     messages: list,
     *,
     prior_summary: str = "",
     prior_through: int = 0,
     context_window: int = COMPACTION_DEFAULT_CONTEXT_WINDOW,
-    trigger_fraction: float = COMPACTION_TRIGGER_FRACTION,
-    hard_fraction: float = COMPACTION_HARD_FRACTION,
+    trigger_fraction: float | None = None,
+    hard_fraction: float | None = None,
     retain_user_tokens: int = COMPACTION_RETAIN_USER_TOKENS,
     summarize: bool = True,
+    clear_old_results: bool = True,
 ) -> tuple[list, str, int]:
     """Codex-local compaction for model input only (checkpointer unchanged).
 
@@ -1333,8 +1466,26 @@ def compact_messages_for_model(
         return messages, prior_summary or "", 0
 
     window = max(1, int(context_window or COMPACTION_DEFAULT_CONTEXT_WINDOW))
+    if trigger_fraction is None:
+        trigger_fraction = compaction_trigger_fraction(window)
+    if hard_fraction is None:
+        hard_fraction = min(0.95, trigger_fraction + COMPACTION_HARD_MARGIN)
     trigger = int(window * trigger_fraction)
     hard_cap = int(window * hard_fraction)
+
+    # Stage 1 (cheap): clear old tool results before considering a summary.
+    # Same length/order, so prior_through indices stay valid.
+    if clear_old_results and os.environ.get("TOOL_RESULT_CLEAR", "1") != "0":
+        keep = TOOL_CLEAR_KEEP_RECENT
+        try:
+            keep = int(os.environ.get("TOOL_RESULT_CLEAR_KEEP", keep))
+        except ValueError:
+            pass
+        messages, _ = clear_old_tool_results(
+            messages,
+            threshold_tokens=int(trigger * TOOL_CLEAR_TRIGGER_RATIO),
+            keep_recent=keep,
+        )
     through = max(0, min(int(prior_through or 0), len(messages)))
     summary = (prior_summary or "").strip()
 
@@ -1551,6 +1702,29 @@ async def call_model(state: State, config):
             )
         if chat.uses_adaptive_thinking():
             response = chat.sanitize_messages_for_bedrock([response])[0]
+
+        if os.environ.get("TOKEN_BREAKDOWN", "1") != "0":
+            import token_breakdown
+
+            bd = token_breakdown.log_breakdown(system, messages, tools, response)
+            writer = _bash_stream_writer()
+            if bd and writer:
+                usage = getattr(response, "usage_metadata", None) or {}
+                details = usage.get("input_token_details") or {}
+                writer(
+                    {
+                        "context_breakdown": {
+                            **bd,
+                            "tool_count": len(tools or []),
+                            "reported_input": usage.get("input_tokens"),
+                            "cache_read": details.get("cache_read", 0),
+                            "cache_creation": details.get("cache_creation", 0),
+                            "context_window": get_model_context_window(
+                                active_model_id, active_model_type
+                            ),
+                        }
+                    }
+                )
         # logger.info(f"response of call_model: {response}")
 
     except Exception:
@@ -1893,7 +2067,21 @@ async def run_langgraph_agent(
     result = ""
     tool_used = False  # Track if tool was used
     tool_name = toolUseId = ""
-    async for stream in app.astream(inputs, config, stream_mode="messages"):
+    async for _mode, stream in app.astream(
+        inputs, config, stream_mode=["messages", "custom"]
+    ):
+        if _mode == "custom":
+            if (
+                isinstance(stream, dict)
+                and stream.get("context_breakdown")
+                and notification_queue is not None
+                and hasattr(notification_queue, "context")
+            ):
+                try:
+                    notification_queue.context(stream["context_breakdown"])
+                except Exception:
+                    pass
+            continue
         if isinstance(stream[0], AIMessageChunk):
             message = stream[0]    
             input = {}        

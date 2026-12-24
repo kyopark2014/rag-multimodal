@@ -23,6 +23,10 @@ class QueueNotificationSink:
         self._streaming_slot = None
         self._q.put({"type": "info", "data": message})
 
+    def context(self, breakdown: dict):
+        """Per-request token breakdown for the UI (not part of the transcript)."""
+        self._q.put({"type": "context", "data": breakdown})
+
     def respond(self, message: str):
         self._streaming_slot = None
         self._q.put({"type": "markdown", "data": message})
