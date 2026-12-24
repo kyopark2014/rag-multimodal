@@ -1436,9 +1436,9 @@ def clear_old_tool_results(
 def _bash_stream_writer():
     """LangGraph custom stream writer, or None outside a graph run."""
     try:
-        from langgraph.config import get_bash_stream_writer
+        from langgraph.config import get_stream_writer
 
-        return get_bash_stream_writer()
+        return get_stream_writer()
     except Exception:
         return None
 
