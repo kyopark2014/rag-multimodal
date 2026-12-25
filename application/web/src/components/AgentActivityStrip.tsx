@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { api } from "../api";
 import type { ContextBreakdown, ToolEvent } from "../types";
 import { deriveAgentActivity } from "../utils/agentActivity";
 
@@ -28,27 +29,92 @@ const PART_ORDER = [
   "other",
 ];
 
-function fmt(n: number): string {
+export function fmt(n: number): string {
   return n >= 10000 ? `${(n / 1000).toFixed(0)}k` : n.toLocaleString();
 }
 
-export function ContextBar({ context }: { context: ContextBreakdown }) {
-  const total = Math.max(context.total, 1);
+function pct(n: number, total: number): string {
+  const v = (n / total) * 100;
+  return v >= 10 ? `${Math.round(v)}%` : v >= 0.1 ? `${v.toFixed(1)}%` : "<0.1%";
+}
+
+export function ContextBar({
+  context: contextProp,
+  compactTaskId,
+  onContextChange,
+}: {
+  context: ContextBreakdown;
+  compactTaskId?: string;
+  /** Called with the recomputed breakdown after Compact so the parent can show it too. */
+  onContextChange?: (next: ContextBreakdown) => void;
+}) {
+  const [compacting, setCompacting] = useState(false);
+  const [compactMsg, setCompactMsg] = useState("");
+  const [compactedTotal, setCompactedTotal] = useState<number | null>(null);
+  // After Compact, show the recomputed message parts (system/tool defs are kept).
+  const context = contextProp;
+  const onCompact = async () => {
+    if (!compactTaskId || compacting) return;
+    setCompacting(true);
+    setCompactMsg("");
+    try {
+      const r = await api.compactTask(compactTaskId);
+      setCompactedTotal(r.after);
+      if (r.breakdown) {
+        const kept = ["system", "tool_defs"] as const;
+        const parts: Record<string, number> = { ...r.breakdown.parts };
+        for (const k of kept) parts[k] = contextProp.parts[k] ?? 0;
+        onContextChange?.({
+          ...contextProp,
+          parts,
+          total: Object.values(parts).reduce((a, b) => a + b, 0),
+          top_tool_results: r.breakdown.top_tool_results,
+          reported_input: null,
+          cache_read: 0,
+          cache_creation: 0,
+        });
+      }
+      setCompactMsg(
+        r.cleared > 0
+          ? `도구 결과 ${r.cleared}건 정리: ${fmt(r.before)} → ${fmt(r.after)} tokens (대략)`
+          : "정리할 도구 결과가 없습니다.",
+      );
+    } catch (e) {
+      setCompactMsg(e instanceof Error ? e.message : "Compact에 실패했습니다.");
+    } finally {
+      setCompacting(false);
+    }
+  };
+  // Bar scale: the full context window (like Claude Code); fall back to the used total.
+  const total = Math.max(context.context_window || context.total, 1);
   const parts = PART_ORDER.filter((k) => (context.parts[k] ?? 0) > 0);
-  const window = context.context_window;
   return (
     <div className="agent-context" aria-label="Context breakdown">
       <div className="agent-context-head">
-        <span>
-          컨텍스트 ≈ {fmt(context.total)} tokens
-          {window ? ` (${((context.total / window) * 100).toFixed(1)}% of ${fmt(window)})` : ""}
-        </span>
         <span className="agent-context-sub">
           도구 {context.tool_count}개
           {context.reported_input != null ? ` · 실제 입력 ${fmt(context.reported_input)} tokens` : ""}
           {context.cache_read ? ` · 캐시 적중 ${fmt(context.cache_read)} tokens` : ""}
         </span>
+        {compactTaskId && (
+          <button
+            type="button"
+            className="agent-context-compact-btn"
+            onClick={onCompact}
+            disabled={compacting}
+          >
+            {compacting ? "Compact…" : "Compact"}
+          </button>
+        )}
       </div>
+      {(compactMsg || compactedTotal != null) && (
+        <div className="agent-context-compact">
+          {compactMsg && <span>{compactMsg}</span>}
+          {compactedTotal != null && (
+            <span>메시지 부분 약 {fmt(compactedTotal)} tokens로 줄었습니다. 실제 입력은 다음 요청 후 갱신됩니다.</span>
+          )}
+        </div>
+      )}
       <div className="agent-context-bar" role="img">
         {parts.map((k) => (
           <i
@@ -64,7 +130,7 @@ export function ContextBar({ context }: { context: ContextBreakdown }) {
           <li key={k}>
             <i className={`agent-context-seg seg-${k}`} />
             {PART_LABELS[k]} {fmt(context.parts[k])} (
-            {Math.round((context.parts[k] / total) * 100)}%)
+            {pct(context.parts[k], total)})
           </li>
         ))}
       </ul>

@@ -102,3 +102,54 @@ def test_clear_disabled_by_env(monkeypatch):
     monkeypatch.setenv("TOOL_RESULT_CLEAR", "0")
     out, _, _ = lg.compact_messages_for_model(_history(20), context_window=30_000)
     assert not any(t.content.startswith(lg._TOOL_CLEARED_PREFIX) for t in _tool_msgs(out))
+
+
+def test_force_through_clears_without_threshold_or_keep_recent():
+    msgs = _history(3, body="line one\n" + "X" * 4000)
+    out, n = lg.clear_old_tool_results(
+        msgs, threshold_tokens=0, force_through=len(msgs)
+    )
+    assert n == 3
+    assert len(out) == len(msgs)
+    assert all(
+        lg._tool_content_to_text(m.content).startswith(lg._TOOL_CLEARED_PREFIX)
+        for m in _tool_msgs(out)
+    )
+    assert [m.tool_call_id for m in _tool_msgs(out)] == ["t0", "t1", "t2"]
+
+
+def test_force_through_only_before_index():
+    msgs = _history(3)
+    first_two_end = 5  # [H, A0, T0, A1, T1, A2, T2, ...]: T0=2, T1=4
+    out, n = lg.clear_old_tool_results(
+        msgs, threshold_tokens=0, force_through=first_two_end
+    )
+    assert n == 2
+    tools = _tool_msgs(out)
+    assert lg._tool_content_to_text(tools[2].content).startswith("line one")
+
+
+def test_force_through_respects_protected_and_min_tokens():
+    msgs = _history(1, body="tiny")
+    out, n = lg.clear_old_tool_results(
+        msgs, threshold_tokens=0, force_through=len(msgs)
+    )
+    assert n == 0
+    msgs = _history(1, name="get_skill_instructions")
+    out, n = lg.clear_old_tool_results(
+        msgs, threshold_tokens=0, force_through=len(msgs)
+    )
+    assert n == 0
+
+
+def test_compact_messages_honours_tool_clear_through(monkeypatch):
+    monkeypatch.setenv("TOOL_RESULT_CLEAR", "0")
+    msgs = _history(3)
+    out, _, _ = lg.compact_messages_for_model(
+        msgs, context_window=1_000_000, summarize=False,
+        tool_clear_through=len(msgs),
+    )
+    assert all(
+        lg._tool_content_to_text(m.content).startswith(lg._TOOL_CLEARED_PREFIX)
+        for m in _tool_msgs(out)
+    )
