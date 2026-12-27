@@ -872,6 +872,9 @@ class State(TypedDict):
     artifacts: list
     conversation_summary: NotRequired[str]
     conversation_summary_through: NotRequired[int]
+    # Manual "Compact" button: ToolMessages before this index are always cleared
+    # in the model view (checkpointer keeps the originals).
+    tool_clear_through: NotRequired[int]
 
 
 BASE_SYSTEM_PROMPT = (
@@ -1374,6 +1377,7 @@ def clear_old_tool_results(
     keep_recent: int = TOOL_CLEAR_KEEP_RECENT,
     min_tokens: int = TOOL_CLEAR_MIN_TOKENS,
     batch: int = TOOL_CLEAR_BATCH,
+    force_through: int = 0,
 ) -> tuple[list, int]:
     """Replace old ToolMessage bodies with a one-line marker (model view only).
 
@@ -1388,15 +1392,21 @@ def clear_old_tool_results(
     grows in steps of ``batch`` (stateless: derived from the tool-result count),
     so between steps the model-visible prefix is identical and stays cacheable.
     """
-    if not messages or threshold_tokens <= 0 or keep_recent < 0:
+    if not messages:
         return messages, 0
-    if approx_tokens_for_messages(messages) <= threshold_tokens:
-        return messages, 0
-
     tool_idx = [i for i, m in enumerate(messages) if isinstance(m, ToolMessage)]
-    candidates = tool_idx[: max(0, len(tool_idx) - keep_recent)]
-    if batch > 1:
-        candidates = candidates[: (len(candidates) // batch) * batch]
+    if force_through > 0:
+        # Manual compact: no threshold, no batching, no keep_recent. Every tool
+        # result before the recorded index is cleared (stateless and stable).
+        candidates = [i for i in tool_idx if i < force_through]
+    else:
+        if threshold_tokens <= 0 or keep_recent < 0:
+            return messages, 0
+        if approx_tokens_for_messages(messages) <= threshold_tokens:
+            return messages, 0
+        candidates = tool_idx[: max(0, len(tool_idx) - keep_recent)]
+        if batch > 1:
+            candidates = candidates[: (len(candidates) // batch) * batch]
     if not candidates:
         return messages, 0
 
@@ -1454,6 +1464,7 @@ def compact_messages_for_model(
     retain_user_tokens: int = COMPACTION_RETAIN_USER_TOKENS,
     summarize: bool = True,
     clear_old_results: bool = True,
+    tool_clear_through: int = 0,
 ) -> tuple[list, str, int]:
     """Codex-local compaction for model input only (checkpointer unchanged).
 
@@ -1473,6 +1484,11 @@ def compact_messages_for_model(
     trigger = int(window * trigger_fraction)
     hard_cap = int(window * hard_fraction)
 
+    # Stage 0: manual Compact request (always honoured, even if auto clear is off).
+    if tool_clear_through and tool_clear_through > 0:
+        messages, _ = clear_old_tool_results(
+            messages, threshold_tokens=0, force_through=int(tool_clear_through)
+        )
     # Stage 1 (cheap): clear old tool results before considering a summary.
     # Same length/order, so prior_through indices stay valid.
     if clear_old_results and os.environ.get("TOOL_RESULT_CLEAR", "1") != "0":
@@ -1676,6 +1692,7 @@ async def call_model(state: State, config):
                 context_window=get_model_context_window(
                     active_model_id, active_model_type
                 ),
+                tool_clear_through=int(state.get("tool_clear_through") or 0),
             )
         )
 
@@ -2249,3 +2266,59 @@ async def run_langgraph_agent(
                 logger.warning(f"[wiki-push] Failed for {fpath}: {e}")
 
     return result, artifacts
+
+
+async def request_manual_compact(app, agent_config, model_id=None, model_type=None) -> dict:
+    """Manual Compact: mark every current tool result for clearing (model view).
+
+    Records ``tool_clear_through`` = current message count in the checkpoint; no
+    LLM call. Returns token estimates before/after for the UI.
+    """
+    state = await app.aget_state(agent_config)
+    values = getattr(state, "values", None) or {}
+    messages = list(values.get("messages") or [])
+    before = approx_tokens_for_messages(messages)
+    if not messages:
+        return {"before": 0, "after": 0, "cleared": 0}
+    # Do not split a pending tool_use/tool_result pair at the tail.
+    through = len(messages)
+    last = messages[-1]
+    if isinstance(last, AIMessage) and getattr(last, "tool_calls", None):
+        through = max(0, through - 1)
+    view, cleared = clear_old_tool_results(
+        messages, threshold_tokens=0, force_through=through
+    )
+    await app.aupdate_state(
+        agent_config, {"tool_clear_through": through}, as_node="agent"
+    )
+    import token_breakdown
+
+    # Messages-only breakdown of the model view after clearing. System prompt
+    # and tool defs are only known at model-call time, so the UI keeps those.
+    bd = token_breakdown.compute_breakdown("", view, None)
+    return {
+        "before": before,
+        "after": approx_tokens_for_messages(view),
+        "cleared": cleared,
+        "context_window": get_model_context_window(model_id, model_type),
+        "breakdown": bd,
+    }
+
+
+async def compact_current_user(user_id: str) -> dict:
+    """Manual Compact for the user's checkpoint (in-process agent, no LLM call).
+
+    The checkpoint is keyed by user id in this app, so this applies to the whole
+    conversation of the account, not a single task.
+    """
+    if app is None or config is None or current_id != (user_id or ""):
+        # Agent not built yet for this user in this process: nothing to compact.
+        return {"before": 0, "after": 0, "cleared": 0, "scope": "user", "idle": True}
+    info = await request_manual_compact(
+        app,
+        config,
+        model_id=getattr(chat, "model_id", None),
+        model_type=getattr(chat, "model_type", None),
+    )
+    info["scope"] = "user"
+    return info

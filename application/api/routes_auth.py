@@ -156,7 +156,7 @@ def get_session(request: Request, response: Response) -> SessionResponse | None:
 def patch_session_settings(
     body: SessionSettingsPatch, request: Request
 ) -> SessionResponse:
-    """No-op settings patch for UI compatibility (Knowledge Graph not used)."""
+    """No-op settings patch for UI compatibility (Conversation Map not used)."""
     user_id = require_user_id(request)
     _ = body
     return _session_response(user_id)

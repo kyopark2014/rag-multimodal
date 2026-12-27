@@ -3,7 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ContextBreakdown, Message, ToolEvent } from "../types";
 import { ToolTimeline } from "./ToolTimeline";
-import { ContextBar } from "./AgentActivityStrip";
+import { ContextBar, fmt } from "./AgentActivityStrip";
 
 interface Props {
   role: "user" | "assistant";
@@ -12,6 +12,8 @@ interface Props {
   toolEvents?: ToolEvent[];
   /** True while this message is still streaming (pending tool calls show a spinner). */
   live?: boolean;
+  /** Set on the latest assistant message only: shows the Compact button. */
+  compactTaskId?: string;
 }
 
 interface ContextMenuState {
@@ -281,7 +283,10 @@ function extractContext(events: ToolEvent[]): {
 }
 
 export function MessageBubble(props: Props) {
-  const { rest, context } = extractContext(props.toolEvents ?? []);
+  const { rest, context: persisted } = extractContext(props.toolEvents ?? []);
+  // Breakdown recomputed by Compact; shown in both the summary line and the bar.
+  const [compacted, setCompacted] = useState<ContextBreakdown | null>(null);
+  const context = compacted ?? persisted;
   const bubble = <MessageBubbleBody {...props} toolEvents={rest} />;
   if (!context || props.role !== "assistant" || props.live) return bubble;
   return (
@@ -292,10 +297,14 @@ export function MessageBubble(props: Props) {
           <summary>
             컨텍스트 구성 = {context.total.toLocaleString()} tokens
             {context.context_window
-              ? ` (${((context.total / context.context_window) * 100).toFixed(1)}%)`
+              ? ` (${((context.total / context.context_window) * 100).toFixed(1)}% of ${fmt(context.context_window)})`
               : ""}
           </summary>
-          <ContextBar context={context} />
+          <ContextBar
+            context={context}
+            compactTaskId={props.compactTaskId}
+            onContextChange={setCompacted}
+          />
         </details>
       </div>
     </>
@@ -365,9 +374,16 @@ function MessageBubbleBody({ role, content, images = [], toolEvents = [], live =
   );
 }
 
-export function MessageFromRecord({ message }: { message: Message }) {
+export function MessageFromRecord({
+  message,
+  compactTaskId,
+}: {
+  message: Message;
+  compactTaskId?: string;
+}) {
   return (
     <MessageBubble
+      compactTaskId={compactTaskId}
       role={message.role}
       content={message.content}
       images={message.images}

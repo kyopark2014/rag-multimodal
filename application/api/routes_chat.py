@@ -424,6 +424,22 @@ def _run_agent_thread(
         message_queue.put(None)
 
 
+@router.post("/{task_id}/compact")
+def compact_task(task_id: str, request: Request):
+    """Manual Compact: clear old tool results in the model view (no summary)."""
+    import langgraph_agent
+
+    user_id = require_user_id(request)
+    task = task_store.get_task_refreshing(task_id, user_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    try:
+        return chat._run_on_agent_loop(langgraph_agent.compact_current_user(user_id))
+    except Exception:
+        logger.exception("compact failed task=%s", task_id)
+        raise HTTPException(status_code=502, detail="Compact failed")
+
+
 @router.post("/{task_id}/chat")
 def chat_stream(task_id: str, body: ChatRequest, request: Request):
     user_id = require_user_id(request)
