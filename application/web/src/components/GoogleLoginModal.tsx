@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatBrandTitle } from "../formatBrandTitle";
+import { BrandTitle } from "./BrandTitle";
 
 interface Props {
   clientId: string;
@@ -231,7 +232,9 @@ export function GoogleLoginModal({
         <div className="auth-card">
           <div className="auth-card-glow" aria-hidden="true" />
           <div className="auth-brand-mark" aria-hidden="true" />
-          <h2 id="google-login-title">{title}</h2>
+          <h2 id="google-login-title" aria-label={title}>
+            <BrandTitle title={title} />
+          </h2>
 
           {showLocalBypass && onLocalUserId ? (
             <>
